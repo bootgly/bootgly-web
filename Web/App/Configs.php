@@ -17,6 +17,7 @@ use InvalidArgumentException;
 
 use Bootgly\ABI\Argument;
 use Bootgly\API\Workables\Server\Middleware;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Access;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\AutoTLS;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs as ServerConfigs;
 
@@ -75,6 +76,9 @@ class Configs extends ServerConfigs
     * @param int $maxRequests Dispatches after which a worker recycles (`0` = never).
     * @param float $jitter Spread of each worker's recycling limit, a fraction from `0` to `1`.
     * @param int|string $maxMemory Memory ceiling of a worker in bytes, or a size such as `"512M"`; `0` = none.
+    * @param bool $collectors Register the transport and loop-lag probes in each worker (implied by `metrics`).
+    * @param null|string $metrics Path of the built-in metrics endpoint (Prometheus text, e.g. `'/metrics'`), answered before the middleware stack; `null` keeps it off.
+    * @param null|Access $Access Who may scrape `metrics` — socket peers and an optional Bearer token; `null` = this host's loopback addresses, no token.
     * @param null|array<array-key,mixed> $Middlewares Replaces the default middleware stack wholesale — every entry must be a Middleware.
     * @param null|array<array-key,mixed> $Resources Extra response resources, by name — every value must be a Closure factory.
     * @param null|int|float $deferredTimeout Seconds a deferred response may take before it is cancelled.
@@ -105,6 +109,9 @@ class Configs extends ServerConfigs
       int $maxRequests = 0,
       float $jitter = 0.1,
       int|string $maxMemory = 0,
+      bool $collectors = false,
+      null|string $metrics = null,
+      null|Access $Access = null,
       null|array $Middlewares = null,
       null|array $Resources = null,
       null|int|float $deferredTimeout = null
@@ -140,25 +147,38 @@ class Configs extends ServerConfigs
 
       // ! Platform defaults — a socket option left out falls back instead of
       //   throwing, which is what makes `new Configs` alone a valid App setup
-      parent::__construct(
-         host: $host ?? '0.0.0.0',
-         port: $port ?? 8080,
-         workers: $workers ?? 2,
-         secure: $secure,
-         user: $user,
-         group: $group,
-         AutoTLS: $AutoTLS,
-         enableHTTP2: $enableHTTP2,
-         health: $health,
-         maxConnections: $maxConnections,
-         maxConnectionsPerIP: $maxConnectionsPerIP,
-         headroom: $headroom,
-         connectionIdleTimeout: $connectionIdleTimeout,
-         maxWorkerPendingBytes: $maxWorkerPendingBytes,
-         maxRequests: $maxRequests,
-         jitter: $jitter,
-         maxMemory: $maxMemory
-      );
+      $arguments = [
+         'host' => $host ?? '0.0.0.0',
+         'port' => $port ?? 8080,
+         'workers' => $workers ?? 2,
+         'secure' => $secure,
+         'user' => $user,
+         'group' => $group,
+         'AutoTLS' => $AutoTLS,
+         'enableHTTP2' => $enableHTTP2,
+         'health' => $health,
+         'maxConnections' => $maxConnections,
+         'maxConnectionsPerIP' => $maxConnectionsPerIP,
+         'headroom' => $headroom,
+         'connectionIdleTimeout' => $connectionIdleTimeout,
+         'maxWorkerPendingBytes' => $maxWorkerPendingBytes,
+         'maxRequests' => $maxRequests,
+         'jitter' => $jitter,
+         'maxMemory' => $maxMemory,
+      ];
+      // ? The observability options reach the server only when set: a
+      //   framework without them still takes every App Configs that leaves
+      //   them out
+      if ($collectors === true) {
+         $arguments['collectors'] = true;
+      }
+      if ($metrics !== null) {
+         $arguments['metrics'] = $metrics;
+      }
+      if ($Access !== null) {
+         $arguments['Access'] = $Access;
+      }
+      parent::__construct(...$arguments);
 
       // * Config
       /** @var null|array<int,Middleware> $Middlewares — proved by the loop above */

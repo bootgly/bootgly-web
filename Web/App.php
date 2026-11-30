@@ -193,26 +193,37 @@ class App
 
       // @ Compose the node Configs this shell owns and hand the set to the
       //   server, which validates it as a whole again before applying it
+      $arguments = [
+         'host' => $AppConfigs->host,
+         'port' => $AppConfigs->port,
+         'workers' => $AppConfigs->workers,
+         'secure' => $AppConfigs->secure,
+         'user' => $AppConfigs->user,
+         'group' => $AppConfigs->group,
+         'AutoTLS' => $AppConfigs->AutoTLS,
+         'enableHTTP2' => $AppConfigs->enableHTTP2,
+         'health' => $AppConfigs->health,
+         'maxConnections' => $AppConfigs->maxConnections,
+         'maxConnectionsPerIP' => $AppConfigs->maxConnectionsPerIP,
+         'headroom' => $AppConfigs->headroom,
+         'connectionIdleTimeout' => $AppConfigs->connectionIdleTimeout,
+         'maxWorkerPendingBytes' => $AppConfigs->maxWorkerPendingBytes,
+         'maxRequests' => $AppConfigs->maxRequests,
+         'jitter' => $AppConfigs->jitter,
+         'maxMemory' => $AppConfigs->maxMemory,
+      ];
+      // ? The observability options travel only when set — read through
+      //   `??`, so a framework whose Configs lack them takes the rest
+      if (($AppConfigs->collectors ?? false) === true) {
+         $arguments['collectors'] = true;
+      }
+      $metrics = $AppConfigs->metrics ?? null;
+      if ($metrics !== null) {
+         $arguments['metrics'] = $metrics;
+         $arguments['Access'] = $AppConfigs->Access ?? null;
+      }
       $this->Server->configure(
-         new ServerConfigs(
-            host: $AppConfigs->host,
-            port: $AppConfigs->port,
-            workers: $AppConfigs->workers,
-            secure: $AppConfigs->secure,
-            user: $AppConfigs->user,
-            group: $AppConfigs->group,
-            AutoTLS: $AppConfigs->AutoTLS,
-            enableHTTP2: $AppConfigs->enableHTTP2,
-            health: $AppConfigs->health,
-            maxConnections: $AppConfigs->maxConnections,
-            maxConnectionsPerIP: $AppConfigs->maxConnectionsPerIP,
-            headroom: $AppConfigs->headroom,
-            connectionIdleTimeout: $AppConfigs->connectionIdleTimeout,
-            maxWorkerPendingBytes: $AppConfigs->maxWorkerPendingBytes,
-            maxRequests: $AppConfigs->maxRequests,
-            jitter: $AppConfigs->jitter,
-            maxMemory: $AppConfigs->maxMemory
-         ),
+         new ServerConfigs(...$arguments),
          new ResponseConfigs(
             Resources: $Resources === [] ? null : $Resources,
             deferredTimeout: $AppConfigs->deferredTimeout

@@ -2,9 +2,12 @@
 
 namespace Web\App;
 
+
 use function assert;
 use function count;
+use function property_exists;
 use function str_contains;
+use function str_repeat;
 use function var_export;
 use InvalidArgumentException;
 use ReflectionProperty;
@@ -16,6 +19,7 @@ use Bootgly\ACI\Tests\Suite\Test;
 use Bootgly\API\Endpoints\Server\Modes;
 use Bootgly\WPI\Interfaces\TCP_Server_CLI;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Access;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\AutoTLS;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs as ServerConfigs;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request;
@@ -24,6 +28,7 @@ use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response\Configs as ResponseConfigs;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\CSRF;
 use Web\App;
+
 
 /**
  * `App->configure()` takes typed Configs the way every WPI node does: one
@@ -50,6 +55,9 @@ return new Test(
       $oldDeferredTimeout = Response::$deferredTimeout;
       $oldMaxBodySize = Request::$maxBodySize;
       $OldProtocols = TCP_Server_CLI::$Protocols;
+      $oldCollectors = property_exists(ServerConfigs::class, 'collectors') ? TCP_Server_CLI::$collectors : false;
+      $oldMetrics = property_exists(ServerConfigs::class, 'metrics') ? HTTP_Server_CLI::$metrics : null;
+      $OldAccess = property_exists(ServerConfigs::class, 'metrics') ? HTTP_Server_CLI::$Access : null;
 
       try {
          // @@ A) Positional construction never binds — the guard slot rejects it
@@ -329,8 +337,62 @@ return new Test(
             description: 'a manual context and Auto-TLS cannot both own the transport — '
                . var_export($thrown, true)
          );
+
+         // @@ L) The observability options travel to the server — only when
+         //     set, so a framework without them takes every other App Configs
+         // ? Skipped only on a framework older than the collectors (pre-1.4):
+         //   a renamed `metrics` must fail here, never go vacuous
+         yield assert(
+            assertion: property_exists(ServerConfigs::class, 'metrics')
+               || property_exists(ServerConfigs::class, 'collectors') === false,
+            description: 'a framework with the transport collectors has the metrics endpoint — L) runs'
+         );
+         if (property_exists(ServerConfigs::class, 'metrics')) {
+            $Access = new Access(allow: ['10.0.0.0/8'], token: str_repeat('k', 40));
+            $App = new App(Mode: Modes::Test);
+            $App->configure(new Configs(port: 8098, metrics: '/internal/metrics', Access: $Access));
+
+            yield assert(
+               assertion: HTTP_Server_CLI::$metrics === '/internal/metrics'
+                  && HTTP_Server_CLI::$Access === $Access
+                  && TCP_Server_CLI::$collectors === true,
+               description: 'metrics and Access reach the server; collectors follow metrics'
+            );
+
+            $App->configure(new Configs(port: 8098, collectors: true));
+            yield assert(
+               assertion: HTTP_Server_CLI::$metrics === null && HTTP_Server_CLI::$Access === null
+                  && TCP_Server_CLI::$collectors === true,
+               description: 'collectors alone reach the server; no metrics endpoint'
+            );
+
+            $App->configure(new Configs(port: 8098));
+            yield assert(
+               assertion: HTTP_Server_CLI::$metrics === null && TCP_Server_CLI::$collectors === false,
+               description: 'left out, the metrics endpoint and the collectors stay off'
+            );
+
+            $thrown = null;
+            try {
+               new Configs(Access: $Access);
+            }
+            catch (InvalidArgumentException $Thrown) {
+               $thrown = $Thrown->getMessage();
+            }
+            yield assert(
+               assertion: $thrown !== null && str_contains($thrown, 'metrics'),
+               description: 'an Access without metrics is refused by the node guard — ' . var_export($thrown, true)
+            );
+         }
       }
       finally {
+         if (property_exists(ServerConfigs::class, 'metrics')) {
+            HTTP_Server_CLI::$metrics = $oldMetrics;
+            HTTP_Server_CLI::$Access = $OldAccess;
+         }
+         if (property_exists(ServerConfigs::class, 'collectors')) {
+            TCP_Server_CLI::$collectors = $oldCollectors;
+         }
          HTTP_Server_CLI::$health = $oldHealth;
          HTTP_Server_CLI::$enableHTTP2 = $oldHTTP2;
          HTTP_Server_CLI::$maxConnections = $oldMaxConnections;
