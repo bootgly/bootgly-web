@@ -2,11 +2,22 @@ name: Bootgly Web (test)
 
 on:
   workflow_dispatch:
+  # ! Release model: `main` is the latest release (pull requests only), `dev`
+  #   the next MINOR/MAJOR, `hotfix/vX.Y.Z` the next PATCH.
   push:
     branches:
       - 'main'
+      - 'dev'
+      - 'hotfix/**'
     paths-ignore:
       - '**/README.md'
+  # ! No `paths-ignore`: a filtered pull request would leave its required
+  #   checks pending forever.
+  pull_request:
+    branches:
+      - 'main'
+      - 'dev'
+      - 'hotfix/**'
 
 jobs:
   test:
@@ -23,11 +34,14 @@ jobs:
         # or, when there is none, from the sibling `../bootgly/autoboot.php`.
         # Checking the framework out beside the platform is what makes this
         # lane composer-free, exactly like the framework's own lane.
+        # A run on `dev` (a push, or a pull request into it) takes the
+        # framework's `dev`, the next MINOR/MAJOR; every other run takes its
+        # `main`, the latest release.
         name: Checkout the Bootgly framework beside it
         uses: actions/checkout@v5
         with:
           repository: bootgly/bootgly
-          ref: main
+          ref: ${{ (github.base_ref || github.ref_name) == 'dev' && 'dev' || 'main' }}
           path: bootgly
       -
         name: Set up PHP
