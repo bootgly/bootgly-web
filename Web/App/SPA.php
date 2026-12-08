@@ -75,6 +75,14 @@ class SPA
     * @var array<string,string>
     */
    public private(set) array $aliases;
+   /**
+    * Whether the pre-compressed sidecar of a file (`<name>.br`,
+    * `<name>.gz`) the request accepts is sent in its place — the index
+    * fallback included (see `Files`).
+    */
+   public bool $precompressed {
+      get => $this->Files->precompressed;
+   }
 
    // * Metadata
    /** The jailed file server over `path`. */
@@ -90,6 +98,7 @@ class SPA
     * @param string $cache Cache-Control of every other served file.
     * @param null|string $robots Body of `/robots.txt`; null serves the build's own file.
     * @param array<string,string> $aliases Requested name → served name.
+    * @param bool $precompressed Send the pre-compressed sidecar (`<name>.br`, `<name>.gz`) the request accepts.
     */
    public function __construct (
       string $path = 'statics',
@@ -99,7 +108,8 @@ class SPA
       string $immutable = 'assets/',
       string $cache = 'public, max-age=3600',
       null|string $robots = null,
-      array $aliases = []
+      array $aliases = [],
+      bool $precompressed = false
    )
    {
       // * Config
@@ -112,7 +122,7 @@ class SPA
       $this->aliases = $aliases;
 
       // * Metadata
-      $this->Files = new Files($path);
+      $this->Files = new Files($path, $precompressed);
    }
 
    /**

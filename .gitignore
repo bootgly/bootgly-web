@@ -13,3 +13,10 @@ composer.lock
 
 # Demo project databases + migration/seed locks (created at boot)
 projects/*/database/*.sqlite*
+
+# Scratch folders the Web/App file specs make and remove (left by a killed run)
+/Web/App/tests/deploy/
+/Web/App/tests/deploy-outside/
+/Web/App/tests/statcache/
+/Web/App/tests/swap/
+/Web/App/tests/swap-outside/

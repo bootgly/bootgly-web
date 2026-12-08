@@ -5,8 +5,17 @@ namespace Web\App\tests\E2E;
 
 use function define;
 use function defined;
+use function file_exists;
+use function filetype;
+use function glob;
+use function is_dir;
+use function is_file;
 use function is_link;
+use function mkdir;
+use function posix_mkfifo;
+use function rmdir;
 use function symlink;
+use function touch;
 use function unlink;
 use RuntimeException;
 
@@ -42,12 +51,32 @@ return new Suite(
          'spa/out' => '../outside',
          'spa/link-in.txt' => 'secret.php',
          'spa/link-in' => 'secret.php',
+         // # Pre-compressed sidecars: out of the jail, to a PHP source, in the jail
+         'precompressed/link-out.css.br' => '../outside/secret.txt',
+         'precompressed/link-php.css.br' => 'config.php',
+         'precompressed/link-in.css.br' => 'app.css.br',
+         'precompressed/link-stale.css.br' => 'stale.css.br',
       ];
-      $unlink = static function () use ($links): void {
+      // ! A directory where a sidecar would be — never a file to serve
+      $directory = __DIR__ . '/fixtures/precompressed/dir.css.br';
+      // ! A FIFO where a file would be — readable, never a regular file:
+      //   opening it must neither block the worker nor answer it
+      $fifo = __DIR__ . '/fixtures/precompressed/fifo.css';
+      $unlink = static function () use ($links, $directory, $fifo): void {
          foreach ($links as $link => $target) {
             if (is_link(__DIR__ . "/fixtures/{$link}") === true) {
                unlink(__DIR__ . "/fixtures/{$link}");
             }
+         }
+         if (is_dir($directory) === true) {
+            rmdir($directory);
+         }
+         if (file_exists($fifo) === true && filetype($fifo) === 'fifo') {
+            unlink($fifo);
+         }
+         // ? The files the disk-following spec writes, left by an interrupted run
+         foreach ((array) glob(__DIR__ . '/fixtures/precompressed/live.css*') as $live) {
+            unlink((string) $live);
          }
       };
 
@@ -60,8 +89,31 @@ return new Suite(
             throw new RuntimeException("E2E fixture symlink `{$link}` could not be created.");
          }
       }
+      if (mkdir($directory) === false) {
+         $unlink();
+
+         throw new RuntimeException('E2E fixture directory `precompressed/dir.css.br` could not be created.');
+      }
+      if (posix_mkfifo($fifo, 0644) === false) {
+         $unlink();
+
+         throw new RuntimeException('E2E fixture FIFO `precompressed/fifo.css` could not be created.');
+      }
 
       try {
+         // ! Sidecar freshness is judged by mtime, which a checkout does not
+         //   keep: pin it — the originals and their sidecars at one second (a
+         //   sidecar as new as its original is fresh), the stale sidecars 100
+         //   seconds older than their original
+         $pinned = 1700000000;
+         foreach ((array) glob(__DIR__ . '/fixtures/precompressed/*') as $fixture) {
+            if (is_link((string) $fixture) === false && is_file((string) $fixture) === true) {
+               touch((string) $fixture, $pinned);
+            }
+         }
+         touch(__DIR__ . '/fixtures/precompressed/stale.css.br', $pinned - 100);
+         touch(__DIR__ . '/fixtures/precompressed/stale.css.gz', $pinned - 100);
+
          $HTTP_Server_CLI = new HTTP_Server_CLI(Mode: Modes::Test);
          $HTTP_Server_CLI->configure(
             new Configs(
@@ -113,5 +165,12 @@ return new Suite(
       '3.4-spa-not-deployed-503',
       '3.5-spa-head',
       '3.6-spa-statics-etag-304',
+      // pre-compressed sidecars (Files, Statics, SPA)
+      '4.1-precompressed-selection',
+      '4.2-precompressed-headers',
+      '4.3-precompressed-jail',
+      '4.4-precompressed-disk',
+      '4.5-precompressed-middlewares',
+      '4.6-precompressed-spa',
    ]
 );

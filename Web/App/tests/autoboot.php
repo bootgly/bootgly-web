@@ -21,5 +21,9 @@ return new Suite(
       '4.1-app-configure-stack',
       '4.2-app-configure-configs',
       '5.1-files-resolve-types',
+      '5.2-files-precompressed-config',
+      '5.3-files-precompressed-statcache',
+      '5.4-files-swapped-names',
+      '5.5-files-switched-releases',
    ]
 );
