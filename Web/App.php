@@ -201,7 +201,7 @@ class App
          'user' => $AppConfigs->user,
          'group' => $AppConfigs->group,
          'AutoTLS' => $AppConfigs->AutoTLS,
-         'enableHTTP2' => $AppConfigs->enableHTTP2,
+         'protocols' => $AppConfigs->protocols,
          'health' => $AppConfigs->health,
          'maxConnections' => $AppConfigs->maxConnections,
          'maxConnectionsPerIP' => $AppConfigs->maxConnectionsPerIP,

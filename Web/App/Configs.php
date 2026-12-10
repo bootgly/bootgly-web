@@ -17,6 +17,7 @@ use InvalidArgumentException;
 
 use Bootgly\ABI\Argument;
 use Bootgly\API\Workables\Server\Middleware;
+use Bootgly\WPI\Modules\HTTP\Protocols;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Access;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\AutoTLS;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs as ServerConfigs;
@@ -66,7 +67,8 @@ class Configs extends ServerConfigs
     * @param null|string $user User to drop privileges to after socket binding.
     * @param null|string $group Group to drop privileges to after socket binding.
     * @param null|AutoTLS $AutoTLS Auto-TLS runtime; mutually exclusive with `secure`.
-    * @param null|bool $enableHTTP2 `false` serves HTTP/1.x only.
+    * @param null|Protocols $protocols Served HTTP protocol mode (`Auto`, `HTTP1`, `HTTP2`); defaults to `Protocols::Auto`.
+    * @param null|bool $enableHTTP2 Deprecated (`1.5.0`, removed in `2.0.0`): use `protocols:` instead. `false` serves HTTP/1.x only; mutually exclusive with `protocols:`.
     * @param null|string $health Health endpoint path (`'/health'` by default); `null` disables it.
     * @param null|int $maxConnections Maximum established connections per worker.
     * @param null|int $maxConnectionsPerIP Maximum established connections per client IP.
@@ -99,6 +101,7 @@ class Configs extends ServerConfigs
       null|string $user = null,
       null|string $group = null,
       null|AutoTLS $AutoTLS = null,
+      null|Protocols $protocols = null,
       null|bool $enableHTTP2 = null,
       null|string $health = '/health',
       null|int $maxConnections = null,
@@ -155,6 +158,7 @@ class Configs extends ServerConfigs
          'user' => $user,
          'group' => $group,
          'AutoTLS' => $AutoTLS,
+         'protocols' => $protocols,
          'enableHTTP2' => $enableHTTP2,
          'health' => $health,
          'maxConnections' => $maxConnections,
