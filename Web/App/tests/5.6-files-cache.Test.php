@@ -224,19 +224,28 @@ return new Test(
             description: 'LRU evicts least-recently-used entry past maxMemory, skips files above maxFileSize, and flush() drops cached entries'
          );
 
-         // @ 4: Sub-second revalidate window holds cached bytes briefly, then observes disk after expiry; maxMemory=0 disables cache completely
+         // @ 4: Revalidate window holds cached bytes within TTL (60s immune to CI stalls) and observes disk after real sub-second expiry; maxMemory=0 disables cache completely
          file_put_contents("{$jail}/ttl.txt", 'ttl-v1');
-         $TTL = new class ('cache-jail', precompressed: false, maxMemory: 4096, maxFileSize: 1024, revalidate: 0.08) extends Files {
+         $TTLHold = new class ('cache-jail', precompressed: false, maxMemory: 4096, maxFileSize: 1024, revalidate: 60.0) extends Files {
             public string $base {
                get => __DIR__ . '/cache-jail/';
             }
          };
-         $T1 = $serve($TTL, 'ttl.txt');
+         $T1 = $serve($TTLHold, 'ttl.txt');
          file_put_contents("{$jail}/ttl.txt.next", 'ttl-v2');
          rename("{$jail}/ttl.txt.next", "{$jail}/ttl.txt");
-         $T2 = $serve($TTL, 'ttl.txt');
-         usleep(120_000);
-         $T3 = $serve($TTL, 'ttl.txt');
+         $T2 = $serve($TTLHold, 'ttl.txt');
+
+         $TTLExpire = new class ('cache-jail', precompressed: false, maxMemory: 4096, maxFileSize: 1024, revalidate: 0.05) extends Files {
+            public string $base {
+               get => __DIR__ . '/cache-jail/';
+            }
+         };
+         $T2b = $serve($TTLExpire, 'ttl.txt');
+         file_put_contents("{$jail}/ttl.txt.next", 'ttl-v2b');
+         rename("{$jail}/ttl.txt.next", "{$jail}/ttl.txt");
+         usleep(80_000);
+         $T3 = $serve($TTLExpire, 'ttl.txt');
 
          $Uncached = new class ('cache-jail', precompressed: false, maxMemory: 0, revalidate: 60.0) extends Files {
             public string $base {
@@ -251,8 +260,9 @@ return new Test(
          yield assert(
             assertion: $T1 !== false && $T1->Body->raw === 'ttl-v1'
                && $T2 !== false && $T2->Body->raw === 'ttl-v1'
-               && $T3 !== false && $T3->Body->raw === 'ttl-v2'
-               && $U1 !== false && $U1->Body->raw === 'ttl-v2'
+               && $T2b !== false && $T2b->Body->raw === 'ttl-v2'
+               && $T3 !== false && $T3->Body->raw === 'ttl-v2b'
+               && $U1 !== false && $U1->Body->raw === 'ttl-v2b'
                && $U2 !== false && $U2->Body->raw === 'ttl-v3',
             description: 'revalidate > 0 throttles lstat() until expiry and then reloads; maxMemory: 0 disables caching completely'
          );
@@ -862,7 +872,7 @@ return new Test(
          touch("{$jail}/dual.js.br", $t0);
          touch("{$jail}/dual.js.gz", $t0);
 
-         $Dual = new class ('cache-jail', precompressed: true, maxMemory: 4096, maxFileSize: 1024, revalidate: 0.08) extends Files {
+         $Dual = new class ('cache-jail', precompressed: true, maxMemory: 4096, maxFileSize: 1024, revalidate: 60.0) extends Files {
             public string $base {
                get => __DIR__ . '/cache-jail/';
             }
@@ -872,10 +882,16 @@ return new Test(
          file_put_contents("{$jail}/dual.js.gz.tmp", 'dual-gz-v2');
          touch("{$jail}/dual.js.gz.tmp", $t0);
          rename("{$jail}/dual.js.gz.tmp", "{$jail}/dual.js.gz");
-         usleep(100_000);
+         // Expire primary + br + gzip deterministically (immune to CI scheduling jitter)
+         $dualMap = $CacheProp->getValue($Dual);
+         $expiredAt = $dualMap['dual.js']['checkedAt'] - 60_000_000_001;
+         $dualMap['dual.js']['checkedAt'] = $expiredAt;
+         $dualMap['dual.js']['codings']['br']['checkedAt'] = $expiredAt;
+         $dualMap['dual.js']['codings']['gzip']['checkedAt'] = $expiredAt;
+         $CacheProp->setValue($Dual, $dualMap);
          // Refresh primary + br only; gzip must still expire on its own checkedAt
          $B2 = $serve($Dual, 'dual.js', 'br');
-         // Immediately mutate br on disk: MRU $updated writeback must keep br throttled for the renewed 80ms window
+         // Immediately mutate br on disk: MRU $updated writeback must keep br throttled for the renewed 60s window
          file_put_contents("{$jail}/dual.js.br.tmp", 'dual-br-v2');
          touch("{$jail}/dual.js.br.tmp", $t0);
          rename("{$jail}/dual.js.br.tmp", "{$jail}/dual.js.br");
