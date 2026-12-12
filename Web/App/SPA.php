@@ -83,6 +83,18 @@ class SPA
    public bool $precompressed {
       get => $this->Files->precompressed;
    }
+   /** Maximum per-worker memory budget in bytes for cached asset bodies (`0` disables caching). */
+   public int $maxMemory {
+      get => $this->Files->maxMemory;
+   }
+   /** Maximum byte size of a single asset representation eligible for memory caching. */
+   public int $maxFileSize {
+      get => $this->Files->maxFileSize;
+   }
+   /** Disk revalidation interval in seconds (`0.0` validates `lstat` on every request). */
+   public float $revalidate {
+      get => $this->Files->revalidate;
+   }
 
    // * Metadata
    /** The jailed file server over `path`. */
@@ -99,6 +111,9 @@ class SPA
     * @param null|string $robots Body of `/robots.txt`; null serves the build's own file.
     * @param array<string,string> $aliases Requested name → served name.
     * @param bool $precompressed Send the pre-compressed sidecar (`<name>.br`, `<name>.gz`) the request accepts.
+    * @param int $maxMemory Per-worker cache memory budget in bytes (`0` disables memory caching).
+    * @param int $maxFileSize Maximum byte size per cached asset representation (`0` disables memory caching).
+    * @param float $revalidate Minimum interval in seconds between disk `lstat()` revalidations (`0.0` checks every hit).
     */
    public function __construct (
       string $path = 'statics',
@@ -109,7 +124,10 @@ class SPA
       string $cache = 'public, max-age=3600',
       null|string $robots = null,
       array $aliases = [],
-      bool $precompressed = false
+      bool $precompressed = false,
+      int $maxMemory = 16_777_216,
+      int $maxFileSize = 524_288,
+      float $revalidate = 0.0
    )
    {
       // * Config
@@ -122,7 +140,7 @@ class SPA
       $this->aliases = $aliases;
 
       // * Metadata
-      $this->Files = new Files($path, $precompressed);
+      $this->Files = new Files($path, $precompressed, $maxMemory, $maxFileSize, $revalidate);
    }
 
    /**

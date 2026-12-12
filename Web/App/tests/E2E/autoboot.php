@@ -74,8 +74,11 @@ return new Suite(
          if (file_exists($fifo) === true && filetype($fifo) === 'fifo') {
             unlink($fifo);
          }
-         // ? The files the disk-following spec writes, left by an interrupted run
+         // ? The files the disk-following specs write, left by an interrupted run
          foreach ((array) glob(__DIR__ . '/fixtures/precompressed/live.css*') as $live) {
+            unlink((string) $live);
+         }
+         foreach ((array) glob(__DIR__ . '/fixtures/precompressed/cached-live.js*') as $live) {
             unlink((string) $live);
          }
       };
@@ -172,5 +175,6 @@ return new Suite(
       '4.4-precompressed-disk',
       '4.5-precompressed-middlewares',
       '4.6-precompressed-spa',
+      '4.7-precompressed-cache',
    ]
 );

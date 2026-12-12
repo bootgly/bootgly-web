@@ -25,5 +25,6 @@ return new Suite(
       '5.3-files-precompressed-statcache',
       '5.4-files-swapped-names',
       '5.5-files-switched-releases',
+      '5.6-files-cache',
    ]
 );

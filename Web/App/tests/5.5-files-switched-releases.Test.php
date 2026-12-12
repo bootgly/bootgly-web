@@ -33,7 +33,9 @@ return new Test(
       //   jail — and an outside folder, made and removed by this spec
       $deploy = __DIR__ . '/deploy';
       $outside = __DIR__ . '/deploy-outside';
-      $Files = new class ('deploy', precompressed: true) extends Files {
+      // ! Disable Files' in-memory cache here so @8 directly exercises
+      //   uncached admit()/realpath_cache preservation on warm & refused files
+      $Files = new class ('deploy', precompressed: true, maxMemory: 0) extends Files {
          public string $base {
             get => __DIR__ . '/deploy/current/';
          }
