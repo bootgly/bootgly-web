@@ -5,13 +5,20 @@ namespace Web\App;
 
 use function assert;
 use function count;
+use function ini_get;
+use function ini_set;
+use function is_array;
+use function print_r;
 use function property_exists;
 use function str_contains;
 use function str_repeat;
 use function var_export;
 use InvalidArgumentException;
+use ReflectionParameter;
 use ReflectionProperty;
 use RuntimeException;
+use SensitiveParameter;
+use SensitiveParameterValue;
 use TypeError;
 
 use Bootgly\ABI\Configs as Configuring;
@@ -23,6 +30,8 @@ use Bootgly\WPI\Nodes\HTTP_Server_CLI;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Access;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\AutoTLS;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs as ServerConfigs;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs\Listener;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Decoders\Decoder_;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Decoders\Decoder_HTTP2_Only;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Configs as RequestConfigs;
@@ -48,6 +57,9 @@ return new Test(
       $OldDecoder = HTTP_Server_CLI::$Decoder ?? null;
       $OldHTTPProtocols = HTTP_Server_CLI::$protocols;
       $oldHTTP2 = HTTP_Server_CLI::$enableHTTP2;
+      $oldModes = property_exists(HTTP_Server_CLI::class, 'modes') ? HTTP_Server_CLI::$modes : [];
+      $oldDecoders = property_exists(TCP_Server_CLI::class, 'Decoders') ? TCP_Server_CLI::$Decoders : [];
+      $oldListenerProtocols = property_exists(TCP_Server_CLI::class, 'ListenerProtocols') ? TCP_Server_CLI::$ListenerProtocols : [];
       $oldMaxConnections = HTTP_Server_CLI::$maxConnections;
       $oldMaxConnectionsPerIP = HTTP_Server_CLI::$maxConnectionsPerIP;
       $oldConnectionIdleTimeout = HTTP_Server_CLI::$connectionIdleTimeout;
@@ -423,8 +435,132 @@ return new Test(
                description: 'an Access without metrics is refused by the node guard — ' . var_export($thrown, true)
             );
          }
+
+         // @@ M) Multi-listener `Listeners:` travels to the server — extra ports,
+         //     inherited host, per-listener TLS and protocols, refinement, reset,
+         //     constructor validation and #[SensitiveParameter] on $secure
+         yield assert(
+            assertion: property_exists(ServerConfigs::class, 'Listeners')
+               || property_exists(ServerConfigs::class, 'metrics') === false,
+            description: 'a framework with metrics supports multi-listener Listeners — M) runs'
+         );
+         if (property_exists(ServerConfigs::class, 'Listeners')) {
+            $App = new App(Mode: Modes::Test);
+            $App->configure(new Configs(
+               host: '127.0.0.1',
+               port: 8098,
+               workers: 1,
+               Listeners: [
+                  new Listener(port: 8099, secure: ['verify_peer' => false], protocols: Protocols::HTTP1),
+                  new Listener(port: 8100, protocols: Protocols::HTTP2),
+               ]
+            ));
+            /** @var list<array{host:string,port:int,secure:null|array<string,mixed>,scheme:string}> $listeners */
+            $listeners = new ReflectionProperty(TCP_Server_CLI::class, 'listeners')->getValue($App->Server);
+
+            yield assert(
+               assertion: count($listeners) === 3
+                  && $listeners[0]['host'] === '127.0.0.1' && $listeners[0]['port'] === 8098 && $listeners[0]['scheme'] === 'http'
+                  && $listeners[1]['host'] === '127.0.0.1' && $listeners[1]['port'] === 8099 && $listeners[1]['scheme'] === 'https'
+                  && $listeners[2]['host'] === '127.0.0.1' && $listeners[2]['port'] === 8100 && $listeners[2]['scheme'] === 'http'
+                  && HTTP_Server_CLI::$Decoder instanceof Decoder_
+                  && (TCP_Server_CLI::$Decoders[2] ?? null) instanceof Decoder_HTTP2_Only
+                  && HTTP_Server_CLI::$modes === [0 => Protocols::Auto, 1 => Protocols::HTTP1, 2 => Protocols::HTTP2],
+               description: 'Listeners reach the server with inherited host, per-listener schemes, modes, and entry decoders'
+            );
+
+            // @ Node-only configure() refines without dropping memoized Listeners
+            $App->configure(new RequestConfigs(maxBodySize: 5432));
+            /** @var list<array{host:string,port:int,secure:null|array<string,mixed>,scheme:string}> $refined */
+            $refined = new ReflectionProperty(TCP_Server_CLI::class, 'listeners')->getValue($App->Server);
+            yield assert(
+               assertion: count($refined) === 3
+                  && Request::$maxBodySize === 5432
+                  && HTTP_Server_CLI::$modes === [0 => Protocols::Auto, 1 => Protocols::HTTP1, 2 => Protocols::HTTP2],
+               description: 'a subsequent node-only RequestConfigs keeps memoized multi-listener Listeners intact'
+            );
+
+            // @ Reconfiguring without Listeners resets back to single-listener cleanly
+            $App->configure(new Configs(host: '127.0.0.1', port: 8098, workers: 1));
+            /** @var list<array{host:string,port:int,secure:null|array<string,mixed>,scheme:string}> $reset */
+            $reset = new ReflectionProperty(TCP_Server_CLI::class, 'listeners')->getValue($App->Server);
+            yield assert(
+               assertion: count($reset) === 1
+                  && HTTP_Server_CLI::$modes === []
+                  && TCP_Server_CLI::$Decoders === [],
+               description: 'reconfiguring App without Listeners resets back to single-listener state'
+            );
+
+            $thrown = null;
+            try {
+               new Configs(
+                  host: '127.0.0.1',
+                  port: 8098,
+                  Listeners: [new Listener(port: 8098)]
+               );
+            }
+            catch (InvalidArgumentException $Thrown) {
+               $thrown = $Thrown->getMessage();
+            }
+            yield assert(
+               assertion: $thrown !== null && str_contains($thrown, '8098'),
+               description: 'a listener colliding with the primary port is rejected at new Configs — ' . var_export($thrown, true)
+            );
+
+            // @ #[SensitiveParameter] keeps secure passphrase out of Configs::__construct() traces
+            $SecureParam = new ReflectionParameter([Configs::class, '__construct'], 'secure');
+            $hasSensitive = $SecureParam->getAttributes(SensitiveParameter::class) !== [];
+            $securePos = $SecureParam->getPosition();
+            $oldIgnore = ini_get('zend.exception_ignore_args');
+            $oldMaxLen = ini_get('zend.exception_string_param_max_len');
+            ini_set('zend.exception_ignore_args', '0');
+            ini_set('zend.exception_string_param_max_len', '1000000');
+            $passphrase = 'SYNTH-WEB-APP-PASSPHRASE-4.2';
+            $traceDump = '';
+            $frameRedacted = false;
+            try {
+               new Configs(
+                  host: '127.0.0.1',
+                  port: 8098,
+                  secure: ['local_cert' => '/dev/null', 'passphrase' => $passphrase],
+                  maxRequests: -1
+               );
+            }
+            catch (InvalidArgumentException $Thrown) {
+               $Trace = $Thrown->getTrace();
+               $traceDump = print_r($Trace, true);
+               foreach ($Trace as $Frame) {
+                  if (($Frame['class'] ?? '') === Configs::class && $Frame['function'] === '__construct') {
+                     $Arg = $Frame['args'][$securePos] ?? null;
+                     $val = $Arg instanceof SensitiveParameterValue ? $Arg->getValue() : null;
+                     $frameRedacted = is_array($val) && ($val['passphrase'] ?? null) === $passphrase;
+                     break;
+                  }
+               }
+            }
+            finally {
+               ini_set('zend.exception_ignore_args', (string) $oldIgnore);
+               ini_set('zend.exception_string_param_max_len', (string) $oldMaxLen);
+            }
+            yield assert(
+               assertion: $hasSensitive
+                  && $frameRedacted
+                  && $traceDump !== ''
+                  && str_contains($traceDump, $passphrase) === false,
+               description: 'Web\\App\\Configs::__construct($secure) marks #[SensitiveParameter], wraps the frame arg in SensitiveParameterValue, and keeps passphrase out of print_r(getTrace())'
+            );
+         }
       }
       finally {
+         if (property_exists(HTTP_Server_CLI::class, 'modes')) {
+            HTTP_Server_CLI::$modes = $oldModes;
+         }
+         if (property_exists(TCP_Server_CLI::class, 'Decoders')) {
+            TCP_Server_CLI::$Decoders = $oldDecoders;
+         }
+         if (property_exists(TCP_Server_CLI::class, 'ListenerProtocols')) {
+            TCP_Server_CLI::$ListenerProtocols = $oldListenerProtocols;
+         }
          if (property_exists(ServerConfigs::class, 'metrics')) {
             HTTP_Server_CLI::$metrics = $oldMetrics;
             HTTP_Server_CLI::$Access = $OldAccess;

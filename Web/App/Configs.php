@@ -14,6 +14,7 @@ namespace Web\App;
 use function is_string;
 use Closure;
 use InvalidArgumentException;
+use SensitiveParameter;
 
 use Bootgly\ABI\Argument;
 use Bootgly\API\Workables\Server\Middleware;
@@ -81,6 +82,7 @@ class Configs extends ServerConfigs
     * @param bool $collectors Register the transport and loop-lag probes in each worker (implied by `metrics`).
     * @param null|string $metrics Path of the built-in metrics endpoint (Prometheus text, e.g. `'/metrics'`), answered before the middleware stack; `null` keeps it off.
     * @param null|Access $Access Who may scrape `metrics` — socket peers and an optional Bearer token; `null` = this host's loopback addresses, no token.
+    * @param array<array-key,mixed> $Listeners Additional HTTP listeners (`HTTP_Server_CLI\Configs\Listener`) served under the same master and worker pool.
     * @param null|array<array-key,mixed> $Middlewares Replaces the default middleware stack wholesale — every entry must be a Middleware.
     * @param null|array<array-key,mixed> $Resources Extra response resources, by name — every value must be a Closure factory.
     * @param null|int|float $deferredTimeout Seconds a deferred response may take before it is cancelled.
@@ -97,7 +99,7 @@ class Configs extends ServerConfigs
       null|string $host = null,
       null|int $port = null,
       null|int $workers = null,
-      null|array $secure = null,
+      #[SensitiveParameter] null|array $secure = null,
       null|string $user = null,
       null|string $group = null,
       null|AutoTLS $AutoTLS = null,
@@ -115,6 +117,7 @@ class Configs extends ServerConfigs
       bool $collectors = false,
       null|string $metrics = null,
       null|Access $Access = null,
+      array $Listeners = [],
       null|array $Middlewares = null,
       null|array $Resources = null,
       null|int|float $deferredTimeout = null
@@ -149,40 +152,44 @@ class Configs extends ServerConfigs
       }
 
       // ! Platform defaults — a socket option left out falls back instead of
-      //   throwing, which is what makes `new Configs` alone a valid App setup
-      $arguments = [
-         'host' => $host ?? '0.0.0.0',
-         'port' => $port ?? 8080,
-         'workers' => $workers ?? 2,
-         'secure' => $secure,
-         'user' => $user,
-         'group' => $group,
-         'AutoTLS' => $AutoTLS,
-         'protocols' => $protocols,
-         'enableHTTP2' => $enableHTTP2,
-         'health' => $health,
-         'maxConnections' => $maxConnections,
-         'maxConnectionsPerIP' => $maxConnectionsPerIP,
-         'headroom' => $headroom,
-         'connectionIdleTimeout' => $connectionIdleTimeout,
-         'maxWorkerPendingBytes' => $maxWorkerPendingBytes,
-         'maxRequests' => $maxRequests,
-         'jitter' => $jitter,
-         'maxMemory' => $maxMemory,
-      ];
-      // ? The observability options reach the server only when set: a
-      //   framework without them still takes every App Configs that leaves
-      //   them out
+      //   throwing, which is what makes `new Configs` alone a valid App setup.
+      //   Newer optional server options reach the server only when set, so an
+      //   older framework without them still takes every App Configs that
+      //   leaves them out.
+      $extras = [];
       if ($collectors === true) {
-         $arguments['collectors'] = true;
+         $extras['collectors'] = true;
       }
       if ($metrics !== null) {
-         $arguments['metrics'] = $metrics;
+         $extras['metrics'] = $metrics;
       }
       if ($Access !== null) {
-         $arguments['Access'] = $Access;
+         $extras['Access'] = $Access;
       }
-      parent::__construct(...$arguments);
+      if ($Listeners !== []) {
+         $extras['Listeners'] = $Listeners;
+      }
+      parent::__construct(
+         ...$extras,
+         host: $host ?? '0.0.0.0',
+         port: $port ?? 8080,
+         workers: $workers ?? 2,
+         secure: $secure,
+         user: $user,
+         group: $group,
+         AutoTLS: $AutoTLS,
+         protocols: $protocols,
+         enableHTTP2: $enableHTTP2,
+         health: $health,
+         maxConnections: $maxConnections,
+         maxConnectionsPerIP: $maxConnectionsPerIP,
+         headroom: $headroom,
+         connectionIdleTimeout: $connectionIdleTimeout,
+         maxWorkerPendingBytes: $maxWorkerPendingBytes,
+         maxRequests: $maxRequests,
+         jitter: $jitter,
+         maxMemory: $maxMemory
+      );
 
       // * Config
       /** @var null|array<int,Middleware> $Middlewares — proved by the loop above */
