@@ -20,6 +20,7 @@ return new Suite(
       '3.1-views-share-apply',
       '4.1-app-configure-stack',
       '4.2-app-configure-configs',
+      '4.3-app-log-sink-isolation',
       '5.1-files-resolve-types',
       '5.2-files-precompressed-config',
       '5.3-files-precompressed-statcache',

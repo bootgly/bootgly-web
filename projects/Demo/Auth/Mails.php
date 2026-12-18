@@ -11,7 +11,6 @@
 namespace Demo\Auth;
 
 
-use const BOOTGLY_STORAGE_DIR;
 use function error_log;
 use function file_put_contents;
 use function is_dir;
@@ -19,6 +18,7 @@ use function mkdir;
 use function time;
 use Throwable;
 
+use Bootgly\ABI\Context;
 use Bootgly\ACI\Mail\Message;
 use Bootgly\WPI\Services\Mail;
 
@@ -95,9 +95,18 @@ class Mails
     */
    private static function sink (Message $Message): void
    {
-      $dir = BOOTGLY_STORAGE_DIR . 'mails/';
+      $dir = Context::locate('mails/');
+      // ?
+      if ($dir === '') {
+         return;
+      }
       // !
       if (is_dir($dir) === false) {
+         if (Context::prepare($dir) === false) {
+            error_log("[Auth demo] mail sink directory refused: {$dir}");
+
+            return;
+         }
          mkdir($dir, 0775, true);
       }
 

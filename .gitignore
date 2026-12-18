@@ -13,6 +13,8 @@ composer.lock
 
 # Demo project databases + migration/seed locks (created at boot)
 projects/*/database/*.sqlite*
+# Per-project runtime data (logs, cache, sessions, queues, schedule, uploads, TLS, systemd)
+projects/**/storage/
 
 # Scratch folders the Web/App file specs make and remove (left by a killed run)
 /Web/App/tests/deploy/
