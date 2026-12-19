@@ -22,6 +22,7 @@ use InvalidArgumentException;
 
 use const Bootgly\CLI;
 use Bootgly\ABI\Configs as Configuring;
+use Bootgly\ABI\Context;
 use Bootgly\ACI\Logs\Handlers;
 use Bootgly\ACI\Logs\Handlers\File;
 use Bootgly\ACI\Logs\Logger;
@@ -192,38 +193,43 @@ class App
       }
 
       // @ Compose the node Configs this shell owns and hand the set to the
-      //   server, which validates it as a whole again before applying it
-      $arguments = [
-         'host' => $AppConfigs->host,
-         'port' => $AppConfigs->port,
-         'workers' => $AppConfigs->workers,
-         'secure' => $AppConfigs->secure,
-         'user' => $AppConfigs->user,
-         'group' => $AppConfigs->group,
-         'AutoTLS' => $AppConfigs->AutoTLS,
-         'enableHTTP2' => $AppConfigs->enableHTTP2,
-         'health' => $AppConfigs->health,
-         'maxConnections' => $AppConfigs->maxConnections,
-         'maxConnectionsPerIP' => $AppConfigs->maxConnectionsPerIP,
-         'headroom' => $AppConfigs->headroom,
-         'connectionIdleTimeout' => $AppConfigs->connectionIdleTimeout,
-         'maxWorkerPendingBytes' => $AppConfigs->maxWorkerPendingBytes,
-         'maxRequests' => $AppConfigs->maxRequests,
-         'jitter' => $AppConfigs->jitter,
-         'maxMemory' => $AppConfigs->maxMemory,
-      ];
-      // ? The observability options travel only when set — read through
-      //   `??`, so a framework whose Configs lack them takes the rest
+      //   server, which validates it as a whole again before applying it.
+      //   Newer optional server options travel only when set — read through
+      //   `??`, so an older framework without them takes the rest.
+      $extras = [];
       if (($AppConfigs->collectors ?? false) === true) {
-         $arguments['collectors'] = true;
+         $extras['collectors'] = true;
       }
       $metrics = $AppConfigs->metrics ?? null;
       if ($metrics !== null) {
-         $arguments['metrics'] = $metrics;
-         $arguments['Access'] = $AppConfigs->Access ?? null;
+         $extras['metrics'] = $metrics;
+         $extras['Access'] = $AppConfigs->Access ?? null;
+      }
+      $Listeners = $AppConfigs->Listeners ?? [];
+      if ($Listeners !== []) {
+         $extras['Listeners'] = $Listeners;
       }
       $this->Server->configure(
-         new ServerConfigs(...$arguments),
+         new ServerConfigs(
+            ...$extras,
+            host: $AppConfigs->host,
+            port: $AppConfigs->port,
+            workers: $AppConfigs->workers,
+            secure: $AppConfigs->secure,
+            user: $AppConfigs->user,
+            group: $AppConfigs->group,
+            AutoTLS: $AppConfigs->AutoTLS,
+            protocols: $AppConfigs->protocols,
+            health: $AppConfigs->health,
+            maxConnections: $AppConfigs->maxConnections,
+            maxConnectionsPerIP: $AppConfigs->maxConnectionsPerIP,
+            headroom: $AppConfigs->headroom,
+            connectionIdleTimeout: $AppConfigs->connectionIdleTimeout,
+            maxWorkerPendingBytes: $AppConfigs->maxWorkerPendingBytes,
+            maxRequests: $AppConfigs->maxRequests,
+            jitter: $AppConfigs->jitter,
+            maxMemory: $AppConfigs->maxMemory
+         ),
          new ResponseConfigs(
             Resources: $Resources === [] ? null : $Resources,
             deferredTimeout: $AppConfigs->deferredTimeout
@@ -270,10 +276,16 @@ class App
       }
 
       // ! Global log sink — exception reports and opted-in loggers persist to
-      //   storage/logs/<channel>.log in every mode (registered before the fork
+      //   storage/logs/<channel>.log (or projects/<Name>/storage/logs/<channel>.log
+      //   when mounted; falling back to storage/projects/<slug>/logs/<channel>.log
+      //   for bare Context::bind($slug)) in every mode (registered before the fork
       //   so workers inherit it; essential in Daemon, where the terminal is gone)
       Logger::$Sinks ??= new Handlers;
-      Logger::$Sinks->push(new File(BOOTGLY_STORAGE_DIR . 'logs/{channel}.log'));
+      $logPath = Context::locate('logs/{channel}.log');
+      if ($logPath === '') {
+         $logPath = BOOTGLY_STORAGE_DIR . 'logs/{channel}.log';
+      }
+      Logger::$Sinks->push(new File($logPath));
 
       // !
       $handler = $this->handler;

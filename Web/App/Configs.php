@@ -14,9 +14,11 @@ namespace Web\App;
 use function is_string;
 use Closure;
 use InvalidArgumentException;
+use SensitiveParameter;
 
 use Bootgly\ABI\Argument;
 use Bootgly\API\Workables\Server\Middleware;
+use Bootgly\WPI\Modules\HTTP\Protocols;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Access;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\AutoTLS;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs as ServerConfigs;
@@ -66,7 +68,8 @@ class Configs extends ServerConfigs
     * @param null|string $user User to drop privileges to after socket binding.
     * @param null|string $group Group to drop privileges to after socket binding.
     * @param null|AutoTLS $AutoTLS Auto-TLS runtime; mutually exclusive with `secure`.
-    * @param null|bool $enableHTTP2 `false` serves HTTP/1.x only.
+    * @param null|Protocols $protocols Served HTTP protocol mode (`Auto`, `HTTP1`, `HTTP2`); defaults to `Protocols::Auto`.
+    * @param null|bool $enableHTTP2 Deprecated (`1.5.0`, removed in `2.0.0`): use `protocols:` instead. `false` serves HTTP/1.x only; mutually exclusive with `protocols:`.
     * @param null|string $health Health endpoint path (`'/health'` by default); `null` disables it.
     * @param null|int $maxConnections Maximum established connections per worker.
     * @param null|int $maxConnectionsPerIP Maximum established connections per client IP.
@@ -79,6 +82,7 @@ class Configs extends ServerConfigs
     * @param bool $collectors Register the transport and loop-lag probes in each worker (implied by `metrics`).
     * @param null|string $metrics Path of the built-in metrics endpoint (Prometheus text, e.g. `'/metrics'`), answered before the middleware stack; `null` keeps it off.
     * @param null|Access $Access Who may scrape `metrics` — socket peers and an optional Bearer token; `null` = this host's loopback addresses, no token.
+    * @param array<array-key,mixed> $Listeners Additional HTTP listeners (`HTTP_Server_CLI\Configs\Listener`) served under the same master and worker pool.
     * @param null|array<array-key,mixed> $Middlewares Replaces the default middleware stack wholesale — every entry must be a Middleware.
     * @param null|array<array-key,mixed> $Resources Extra response resources, by name — every value must be a Closure factory.
     * @param null|int|float $deferredTimeout Seconds a deferred response may take before it is cancelled.
@@ -95,10 +99,11 @@ class Configs extends ServerConfigs
       null|string $host = null,
       null|int $port = null,
       null|int $workers = null,
-      null|array $secure = null,
+      #[SensitiveParameter] null|array $secure = null,
       null|string $user = null,
       null|string $group = null,
       null|AutoTLS $AutoTLS = null,
+      null|Protocols $protocols = null,
       null|bool $enableHTTP2 = null,
       null|string $health = '/health',
       null|int $maxConnections = null,
@@ -112,6 +117,7 @@ class Configs extends ServerConfigs
       bool $collectors = false,
       null|string $metrics = null,
       null|Access $Access = null,
+      array $Listeners = [],
       null|array $Middlewares = null,
       null|array $Resources = null,
       null|int|float $deferredTimeout = null
@@ -146,39 +152,44 @@ class Configs extends ServerConfigs
       }
 
       // ! Platform defaults — a socket option left out falls back instead of
-      //   throwing, which is what makes `new Configs` alone a valid App setup
-      $arguments = [
-         'host' => $host ?? '0.0.0.0',
-         'port' => $port ?? 8080,
-         'workers' => $workers ?? 2,
-         'secure' => $secure,
-         'user' => $user,
-         'group' => $group,
-         'AutoTLS' => $AutoTLS,
-         'enableHTTP2' => $enableHTTP2,
-         'health' => $health,
-         'maxConnections' => $maxConnections,
-         'maxConnectionsPerIP' => $maxConnectionsPerIP,
-         'headroom' => $headroom,
-         'connectionIdleTimeout' => $connectionIdleTimeout,
-         'maxWorkerPendingBytes' => $maxWorkerPendingBytes,
-         'maxRequests' => $maxRequests,
-         'jitter' => $jitter,
-         'maxMemory' => $maxMemory,
-      ];
-      // ? The observability options reach the server only when set: a
-      //   framework without them still takes every App Configs that leaves
-      //   them out
+      //   throwing, which is what makes `new Configs` alone a valid App setup.
+      //   Newer optional server options reach the server only when set, so an
+      //   older framework without them still takes every App Configs that
+      //   leaves them out.
+      $extras = [];
       if ($collectors === true) {
-         $arguments['collectors'] = true;
+         $extras['collectors'] = true;
       }
       if ($metrics !== null) {
-         $arguments['metrics'] = $metrics;
+         $extras['metrics'] = $metrics;
       }
       if ($Access !== null) {
-         $arguments['Access'] = $Access;
+         $extras['Access'] = $Access;
       }
-      parent::__construct(...$arguments);
+      if ($Listeners !== []) {
+         $extras['Listeners'] = $Listeners;
+      }
+      parent::__construct(
+         ...$extras,
+         host: $host ?? '0.0.0.0',
+         port: $port ?? 8080,
+         workers: $workers ?? 2,
+         secure: $secure,
+         user: $user,
+         group: $group,
+         AutoTLS: $AutoTLS,
+         protocols: $protocols,
+         enableHTTP2: $enableHTTP2,
+         health: $health,
+         maxConnections: $maxConnections,
+         maxConnectionsPerIP: $maxConnectionsPerIP,
+         headroom: $headroom,
+         connectionIdleTimeout: $connectionIdleTimeout,
+         maxWorkerPendingBytes: $maxWorkerPendingBytes,
+         maxRequests: $maxRequests,
+         jitter: $jitter,
+         maxMemory: $maxMemory
+      );
 
       // * Config
       /** @var null|array<int,Middleware> $Middlewares — proved by the loop above */

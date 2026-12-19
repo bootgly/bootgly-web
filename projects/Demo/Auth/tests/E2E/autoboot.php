@@ -3,7 +3,6 @@
 namespace Demo\Auth\tests\E2E;
 
 
-use const BOOTGLY_STORAGE_DIR;
 use const BOOTGLY_WORKING_DIR;
 use const PHP_BINARY;
 use const PHP_EOL;
@@ -27,6 +26,7 @@ use function sys_get_temp_dir;
 use function unlink;
 use RuntimeException;
 
+use Bootgly\ABI\Context;
 use Bootgly\ABI\Resources\Cache;
 use Bootgly\ABI\Resources\Cache\Drivers\Shared;
 use Bootgly\ACI\Logs\Data\Display;
@@ -192,8 +192,11 @@ return new Suite(
             foreach (glob("{$db}*") ?: [] as $file) {
                unlink($file);
             }
-            foreach (glob(BOOTGLY_STORAGE_DIR . 'mails/*.eml') ?: [] as $file) {
-               unlink($file);
+            $mailsDir = Context::locate('mails/');
+            if ($mailsDir !== '') {
+               foreach (glob("{$mailsDir}*.eml") ?: [] as $file) {
+                  unlink($file);
+               }
             }
          }
       },

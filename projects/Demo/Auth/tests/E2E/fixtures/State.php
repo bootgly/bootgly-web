@@ -11,7 +11,6 @@
 namespace Demo\Auth\tests\E2E\fixtures;
 
 
-use const BOOTGLY_STORAGE_DIR;
 use function count;
 use function file_get_contents;
 use function glob;
@@ -22,6 +21,8 @@ use function preg_match_all;
 use function quoted_printable_decode;
 use function sort;
 use function strlen;
+
+use Bootgly\ABI\Context;
 
 
 /**
@@ -150,8 +151,14 @@ final class State
     */
    public static function count (): int
    {
+      $dir = Context::locate('mails/');
+      // ?
+      if ($dir === '') {
+         return 0;
+      }
+
       // :
-      return count(glob(BOOTGLY_STORAGE_DIR . 'mails/*.eml') ?: []);
+      return count(glob("{$dir}*.eml") ?: []);
    }
 
    /**
@@ -159,7 +166,12 @@ final class State
     */
    public static function link (string $kind): string
    {
-      $files = glob(BOOTGLY_STORAGE_DIR . 'mails/*.eml') ?: [];
+      $dir = Context::locate('mails/');
+      // ?
+      if ($dir === '') {
+         return '';
+      }
+      $files = glob("{$dir}*.eml") ?: [];
       // ?
       if ($files === []) {
          return '';

@@ -9,6 +9,7 @@
  */
 
 
+use Bootgly\ABI\Context;
 use Bootgly\ACI\Mail\Message;
 use Bootgly\ADI\Databases\SQL;
 use Bootgly\ADI\Databases\SQL\Schema\Runner as Migrations;
@@ -68,7 +69,7 @@ return new Project(
 
          // ?: Queued lane — drained by `bootgly queue run mail`
          if ($Mail->Queue->get() === true) {
-            Queues::boot(['driver' => 'file', 'path' => BOOTGLY_STORAGE_DIR . 'queues/']);
+            Queues::boot(['driver' => 'file', 'path' => Context::locate('queues/')]);
          }
       }
 
