@@ -17,6 +17,8 @@ projects/*/database/*.sqlite*
 projects/**/storage/
 
 # Scratch folders the Web/App file specs make and remove (left by a killed run)
+/Web/App/tests/cache-jail/
+/Web/App/tests/cache-outside/
 /Web/App/tests/deploy/
 /Web/App/tests/deploy-outside/
 /Web/App/tests/statcache/

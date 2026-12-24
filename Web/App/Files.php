@@ -51,6 +51,9 @@ use function trim;
 
 use Bootgly\ABI\Code\__String\Path;
 use Bootgly\ABI\IO\FS\File;
+use Bootgly\WPI\Events\Poll;
+use Bootgly\WPI\Events\Select;
+use Bootgly\WPI\Interfaces\TCP_Server_CLI;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response;
 
 
@@ -80,10 +83,17 @@ use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response;
  *   `mode`, `size`, `mtime`, `ctime`; symlinks also validate their target
  *   `stat()` and `readlink()`), plus every traversed ancestor folder and
  *   intermediate symlink hop captured during admission, so replacements (`mv`), removals, symlink
- *   chain swaps and stale sidecars are noticed on the next request. Setting
- *   `revalidate > 0` throttles those `lstat()` checks per entry and per
- *   pre-compressed sidecar variant via monotonic `hrtime()` and allows up to
- *   that many seconds before disk changes are observed. Every cache miss
+ *   chain swaps and stale sidecars are noticed on the next request. In a
+ *   server, hits of the same event loop wakeup share one check of those
+ *   ancestor folders and hops, never for more than 1 ms; the file and its
+ *   sidecars are checked on every hit. The bytes sent are therefore always
+ *   the ones on disk; what can come up to 1 ms late is how an unchanged file
+ *   is judged after a folder or hop on its path was replaced: its refusal
+ *   (the path now leaves the jail or ends in a PHP source) or its media
+ *   type. Setting `revalidate > 0` shares no check and throttles those
+ *   `lstat()` checks per entry and per pre-compressed sidecar variant via
+ *   monotonic `hrtime()` and allows up to that many seconds before disk
+ *   changes are observed. Every cache miss
  *   falls back to full `admit()` resolution and opened-handle jail
  *   validation. PHP caches `realpath()` per process: a name whose file,
  *   target, folder or jail was replaced since it was cached is resolved
@@ -173,6 +183,8 @@ class Files
       'br' => '.br',
       'gzip' => '.gz'
    ];
+   /** Longest time one verification of the ancestor folders is reused, in nanoseconds (1 ms). */
+   private const int ANCESTRY_LIMIT_NS = 1_000_000;
    private const int WEIGH_CACHE_LIMIT = 64;
    private const int WEIGH_KEY_MAX_LENGTH = 128;
    private const int WEIGH_ELEMENTS_LIMIT = 64;
@@ -229,6 +241,16 @@ class Files
    private int $revalidateNs = 0;
    /** @var array<string,array{0:array<string,float>,1:float}> */
    private array $weighed = [];
+   /**
+    * Ancestor folders and symlink hops verified since the last event loop wakeup.
+    *
+    * @var array<string,array{0:bool,1:int,2:int,3:int,4:int,5:int,6:int,7:string}>
+    */
+   private array $ancestry = [];
+   /** Wakeup stamp (`wakeNS`) `$ancestry` belongs to (`0` with no loop, or before its first wakeup). */
+   private int $ancestryWake = 0;
+   /** Monotonic nanoseconds when `$ancestry` was started. */
+   private int $ancestryNS = 0;
 
 
    /**
@@ -279,13 +301,14 @@ class Files
    }
 
    /**
-    * Drop all cached file entries and memoized encoding weights held by this worker.
+    * Drop all cached file entries, memoized encoding weights and verified folders held by this worker.
     */
    public function flush (): void
    {
       $this->cache = [];
       $this->cachedBytes = 0;
       $this->weighed = [];
+      $this->ancestry = [];
    }
 
    /**
@@ -1688,8 +1711,26 @@ class Files
       }
 
       if ($descriptor['ancestors'] !== []) {
+         // ? No wakeup to share, checks already throttled, another wakeup or past the bound: verify every folder again
+         $Event = isSet(TCP_Server_CLI::$Event) === true ? TCP_Server_CLI::$Event : null;
+         $wake = $Event instanceof Poll || $Event instanceof Select ? $Event->wakeNS : 0;
+         $now = (int) hrtime(true);
+         if (
+            $wake === 0
+            || $this->revalidateNs > 0
+            || $wake !== $this->ancestryWake
+            || $now - $this->ancestryNS >= self::ANCESTRY_LIMIT_NS
+         ) {
+            $this->ancestry = [];
+            $this->ancestryWake = $wake;
+            $this->ancestryNS = $now;
+         }
+
          foreach ($descriptor['ancestors'] as $dir => $expected) {
             if (isSet($verified[$dir]) === true && $verified[$dir] === $expected) {
+               continue;
+            }
+            if (isSet($this->ancestry[$dir]) === true && $this->ancestry[$dir] === $expected) {
                continue;
             }
             $node = @lstat($dir);
@@ -1708,8 +1749,10 @@ class Files
                   )
                )
             ) {
+               $this->ancestry = [];
                return false;
             }
+            $this->ancestry[$dir] = $expected;
          }
       }
 

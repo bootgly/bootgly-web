@@ -27,5 +27,6 @@ return new Suite(
       '5.4-files-swapped-names',
       '5.5-files-switched-releases',
       '5.6-files-cache',
+      '5.7-files-pass_ancestors',
    ]
 );
