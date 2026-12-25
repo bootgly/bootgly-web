@@ -21,8 +21,13 @@ on:
       - 'hotfix/**'
 
 jobs:
-  test:
+  matrix:
+    name: test (php ${{ matrix.php }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.5', '8.6']
 
     steps:
       -
@@ -48,10 +53,11 @@ jobs:
         name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.5'
+          php-version: ${{ matrix.php }}
           ini-file: 'development'
           ini-values: disable_functions=""
           extensions: mbstring, pcntl
+          coverage: none
       -
         name: Run Bootgly Lint command
         working-directory: bootgly-web
@@ -100,3 +106,15 @@ jobs:
             ss -tlnp || true
           fi
           exit "$code"
+
+  # Required status check on `main` (`test`): passes only when every PHP cell passes.
+  test:
+    name: test
+    needs: [matrix]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      -
+        name: Require all PHP cells to pass
+        if: needs.matrix.result != 'success'
+        run: exit 1
