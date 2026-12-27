@@ -60,7 +60,8 @@ return new Test(
             callable $handler,
             null|string|array $methods = null,
             array $middlewares = [],
-            null|array $cache = null
+            null|array $cache = null,
+            null|bool $stream = null
          ): false
          {
             $this->records[] = [$route, $handler, $methods];
