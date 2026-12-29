@@ -18,7 +18,7 @@ use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response;
  * View conventions for the application shell.
  *
  * The core View resource already renders layouts (`@extends`), jails view
- * paths and exports variables — this module only encodes the platform
+ * paths and shares/exports variables — this module only encodes the platform
  * conventions: a default layout at `views/layouts/main.template.php` and
  * variables shared with every render.
  */
@@ -27,7 +27,7 @@ class Views
    // * Config
    /** Default layout wrapping every rendered view. Empty disables it. */
    public string $layout = 'layouts/main';
-   /** @var array<string,mixed> Variables exported to every render. */
+   /** @var array<string,mixed> Variables shared with every render. */
    public array $shared = [];
 
 
@@ -48,7 +48,7 @@ class Views
    }
 
    /**
-    * Apply the layout + shared exports onto the Response View resource.
+    * Apply the layout + shared variables onto the Response View resource.
     */
    public function apply (Response $Response): void
    {
@@ -56,7 +56,7 @@ class Views
       $Response->View->layout = $this->layout;
 
       if ($this->shared !== []) {
-         $Response->View->export($this->shared);
+         $Response->View->share($this->shared);
       }
    }
 }
