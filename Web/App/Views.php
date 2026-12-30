@@ -11,6 +11,8 @@
 namespace Web\App;
 
 
+use function array_key_exists;
+
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response;
 
 
@@ -30,6 +32,10 @@ class Views
    /** @var array<string,mixed> Variables shared with every render. */
    public array $shared = [];
 
+   // * Metadata
+   /** @var array<string,mixed> Keys and values owned by the last apply() call. */
+   private array $applied = [];
+
 
    /**
     * Merge shared view variables.
@@ -48,15 +54,33 @@ class Views
    }
 
    /**
-    * Apply the layout + shared variables onto the Response View resource.
+    * Apply the layout and shared variables onto the Response View resource.
+    *
+    * Keys removed from `$shared` since the last `apply()` are unset only when
+    * `$Response->View->shared` still holds the value this instance wrote, so
+    * keys registered directly through core `View::share()` remain untouched;
+    * overriding a core-shared key through `Views::share()` transfers ownership.
     */
    public function apply (Response $Response): void
    {
       // @
       $Response->View->layout = $this->layout;
 
-      if ($this->shared !== []) {
-         $Response->View->share($this->shared);
+      foreach ($this->applied as $key => $previous) {
+         if (
+            array_key_exists($key, $this->shared) === false
+            && array_key_exists($key, $Response->View->shared)
+            && $Response->View->shared[$key] === $previous
+         ) {
+            unset($Response->View->shared[$key]);
+         }
       }
+
+      $applied = [];
+      foreach ($this->shared as $key => $value) {
+         $Response->View->shared[$key] = $value;
+         $applied[$key] = $value;
+      }
+      $this->applied = $applied;
    }
 }

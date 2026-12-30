@@ -67,5 +67,31 @@ return new Test(
             && $Fork->View->shared === ['app' => 'Blog', 'year' => 2027],
          description: 'Applied layout and shared variables survive View::clean(), Resources::reset(), and Response::defer() forks'
       );
+
+      // @ COR-L6 + L2-L4 + R3-L2-F1: Removing/clearing $Views->shared removes owned keys on apply()
+      //   WITHOUT discarding variables registered directly via core View::share() (even if a previously
+      //   dropped key was subsequently re-shared directly through core View::share())
+      $Response->View->share(['site' => 'boot']);
+      $Views->shared = ['app' => 'Blog'];
+      $Views->apply($Response);
+      $afterRemove = $Response->View->shared;
+
+      $Views->shared = [];
+      $Response->View->share(['app' => 'core']);
+      $Views->apply($Response);
+      $afterCoreReclaim = $Response->View->shared;
+
+      $Views->shared = ['temp' => 1];
+      $Views->apply($Response);
+      $Views->shared = [];
+      $Views->apply($Response);
+      $afterClear = $Response->View->shared;
+
+      yield assert(
+         assertion: $afterRemove === ['app' => 'Blog', 'site' => 'boot']
+            && $afterCoreReclaim === ['app' => 'core', 'site' => 'boot']
+            && $afterClear === ['app' => 'core', 'site' => 'boot'],
+         description: 'COR-L6 + L2-L4: apply() removes dropped/cleared Views keys while preserving core View::share() keys (including reclaimed keys)'
+      );
    }
 );
